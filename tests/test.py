@@ -1,10 +1,11 @@
+#! /usr/bin/env python3
+
 import unittest
 
 from sys import path
 path.append('.')
 
-#import KarateMatch
-from KarateMatch import match
+from KarateMatch import match, match_json
 
 class TestMatch(unittest.TestCase):
 
@@ -48,6 +49,28 @@ class TestMatch(unittest.TestCase):
         assert not match([ "a", True ], [ "b", "#notnull", "d" ])
         assert not match([ "a", True ], {})
 
+
+    def test_json_fuzzy_match(self):
+        # https://github.com/orangain/json-fuzzy-match?tab=readme-ov-file#json-fuzzy-match--
+        assert match_json("""
+        {
+          "id": "2c0a9fd7-be2c-4bc2-b134-acc3fa13d400", // Generated UUID
+          "title": "Example Book",
+          "price": "9.99",
+          "currency": "USD",
+          "amount": 10,
+          "timestamp": "2019-09-25T13:34:17Z" // Dynamic timestamp
+        }
+        ""","""
+        {
+          "id": "#uuid",
+          "title": "Example Book",
+          "price": "9.99",
+          "currency": "USD",
+          "amount": 10,
+          "timestamp": "#datetime"
+        }
+        """)
  
 if __name__ == '__main__':
     unittest.main()
