@@ -7,6 +7,8 @@ path.append('.')
 
 from KarateMatch import match, match_json
 
+def global_func(val): return val == 1
+
 class TestMatch(unittest.TestCase):
 
     def setUp(self):
@@ -48,7 +50,59 @@ class TestMatch(unittest.TestCase):
         assert not match([ "a", True , "c"], [ "b", "#notnull" ])
         assert not match([ "a", True ], [ "b", "#notnull", "d" ])
         assert not match([ "a", True ], {})
+        assert not match([ "a", True ], [ True, "a"])
 
+    def test_func(self):
+        def local_func(val): return val == 1
+
+        local_int = 1
+        local_type = int
+        local_array = [ 5,4 ]
+
+        assert match(1, '#(global_func)')
+        assert match(1, '#(local_func)')
+        assert match(1, '#(local_int)')
+        assert match(1, '#(local_type)')
+        assert match([5,4], '#(local_array)')
+
+        assert not match(2, '#(global_func)')
+        assert not match(2, '#(local_func)')
+        assert not match(1, '#(local_array)')
+
+        assert match([1, 1, 1], '#array global_func')
+        assert not match([1, 2, 1], '#array global_func')
+
+        assert match([1, 1, 1], '#array local_int')
+        assert not match([1, "1", 2], '#array local_int')
+
+        #assert not match([1, "1", 2], '#array 6')
+
+    def test_array(self):
+        assert match(["a", "b"], "#array")
+        assert match(["a", "b"], "#array #string")
+        assert match(["a", "b"], "#[]")
+        assert match(["a", "b"], "#[] #string")
+        assert match(["a", "b"], "#[2]")
+        assert match(["a", "b"], "#[2] #string")
+
+        assert not match(["a", "b"], "#[1]")
+        assert not match(["a", "b"], "#[3]")
+        assert not match(["a", 2], "#[2] #string")
+
+        assert not match("a", "#[2]")
+
+        assert not match(["a", 2], "#array #string")
+        assert not match(["a", 2], "#[] #string")
+
+    def test_eval(self):
+        assert match(1, "#? _ == 1")
+        assert not match(1, "#? _ == 2")
+
+
+        local_int = 3
+        assert match(1, "#? global_func(_)")
+        assert match(1, "#? _ + local_int == 4")
+        assert not match(1, "#? _ + local_int == 5")
 
     def test_json_fuzzy_match(self):
         # https://github.com/orangain/json-fuzzy-match?tab=readme-ov-file#json-fuzzy-match--
@@ -71,6 +125,10 @@ class TestMatch(unittest.TestCase):
           "timestamp": "#datetime"
         }
         """)
- 
+
+
+    #def test_contains(self):
+        #assert match([ "1", "2", "3" ], [ "#contains", 1, 2 ] )
+
 if __name__ == '__main__':
     unittest.main()
