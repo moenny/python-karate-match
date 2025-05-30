@@ -52,6 +52,36 @@ class TestMatch(unittest.TestCase):
         assert not match([ "a", True ], {})
         assert not match([ "a", True ], [ True, "a"])
 
+    def test_optional(self):
+        data =\
+            { "boolean": True
+            , "integer": 1
+            , "number": 2.0
+            , "string": "string"
+            , "array": [ "a", "b", "c" ]
+            , "object": { "key1": "value1", "key2": "value2" }
+            }
+        schema =\
+            { "boolean": "#boolean"
+            , "integer":  "#integer"
+            , "number": "#number"
+            , "string": "#string"
+            , "array": "#array"
+            , "object": "#object"
+            }
+
+        assert match(data, schema)
+
+        for key in schema.keys():
+            schema[key] = "#" + schema[key]
+        assert match(data, schema)
+
+        assert match({}, schema)
+
+        for key in data.keys():
+            data[key] = None
+        assert match(data, schema)
+
     def test_func(self):
         def local_func(val): return val == 1
 

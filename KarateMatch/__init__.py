@@ -170,8 +170,18 @@ class KarateMatch:
 
         #self.print("=", "'%s' [%s] vs. '%s' [%s]" % (str(src), type(src).__name__, str(schema), type(schema).__name__))
         self.src = src
-        
+
+        mode = None
+
         if isinstance(schema, str) and schema[0] == "#":
+
+            if schema[1] == "#":
+                if src == None:
+                    self.print_skip(src, f"optional {schema[2:]}")
+                    return True
+                else:
+                    schema = schema[1:]
+
             if schema == "#ignore":
                 self.print_skip(src, "ignored")
                 return True
@@ -264,26 +274,24 @@ class KarateMatch:
 #        if type(schema) == type(None):
 #            return self.assert_eq(type(src), schema, f"'{src}' is not null")
 
-        if schema in [ bool, int, float, str ]:
-            return self.assert_eq(type(src), schema, f"a {schema.__name__}")
-        elif isinstance(src, dict):
-            self.src = "{"
-            rc = isinstance(schema, dict)
+        def check_struct(src, schema, rc, mode, src_keys, schema_keys):
             if rc:
-                self.assert_true(True, "a dict")
+                self.assert_true(True, __class__.schema2name(schema))
             else:
                 self.assert_true(False, __class__.schema_info(schema))
 
-            #self.print(" ", "{")
             self.level = self.level + 1
             self.path.append(None)
 
             if rc:
-                for key in src.keys(): #, expect in iteritems(schema):
-                    self.path[self.level -1] = key
-                    if key not in schema or schema[key] == "#notpresent":
-                        self.print_fail(src[key], "key exists UNEXPECTEDLY")
-                        rc = False
+                for key in src_keys:
+                    self.path[self.level -1] = str(key)
+                    if key not in schema_keys or schema[key] == "#notpresent":
+                        if mode == "none":
+                            self.print_skip(src[key], "some key")
+                        else:
+                            self.print_fail(src[key], "key exists UNEXPECTEDLY")
+                            rc = False
                     elif schema[key] == "#present":
                         self.print_pass(src[key], "key exists")
                     elif not self.match(src[key], schema[key], **kwargs):
@@ -291,68 +299,45 @@ class KarateMatch:
 
                 self.path.pop()
 
-                for key in schema.keys() - src.keys(): 
-                    self.print_fail("", f"missing key '{key}'")
-                    rc = False
+                for key in list(set(schema_keys)-set(src_keys)):
+                    if schema[key] and schema[key][0:2] == "##":
+                        self.print_skip("", f"optional key '{key}' dosn't exists")
+                    else:
+                        self.print_fail("", f"missing key '{key}'") # (mode={mode} schema={schema[key]})")
+                        rc = False
 
             else:
-                for key in src.keys(): #, expect in iteritems(schema):
-                    self.path[self.level -1] = key
+                for key in src_keys:
+                    self.path[self.level -1] = str(key)
                     self.print_fail(src[key], "key exists UNEXPECTEDLY")
                     rc = False
                 self.path.pop()
 
             self.level = self.level - 1
+            return rc
+
+        if schema in [ bool, int, float, str ]:
+            return self.assert_eq(type(src), schema, f"a {schema.__name__}")
+        elif isinstance(src, dict):
+            self.src = "{"
+            if schema == dict:
+                schema = {}
+                mode = "none"
+
+            rc = isinstance(schema, dict)
+            rc = check_struct(src, schema, rc, mode, src.keys(), schema.keys() if rc else None)
+
             self.print(" ", "}")
             return rc
         elif isinstance(src, list):
             self.src = "["
-
-            mode = "exact"
             if schema == list:
                 schema = []
                 mode = "none"
 
             rc = isinstance(schema, list)
-            if rc:
-                self.assert_true(True, "a list")
-            else:
-                self.assert_true(False, __class__.schema_info(schema))
+            rc = check_struct(src, schema, rc, mode, range(0, len(src)), range(0, len(schema)) if rc else None)
 
-            #self.print(" ", "[")
-            self.level = self.level + 1
-            self.path.append(None)
-
-            if rc:
-                for i in range(0, len(src)):
-                    self.path[self.level -1] = str(i)
-                    if i >= len(schema) or schema[i] == "#notpresent":
-                        if mode == "none":
-                            self.print_skip(src[i], "some element")
-                        else:
-                            self.print_fail(src[i], "element exists UNEXPECTEDLY")
-                            rc = False
-                    elif schema[i] == "#present":
-                        self.print_pass(src[i], "element exists")
-                    elif not self.match(src[i], schema[i], **kwargs):
-                        rc = False
-                    
-                self.path.pop()
-
-                for i in range(len(src),  len(schema)):
-#                    self.path[self.level -1] = str(i)
-                    self.print_fail("", f"missing key element {i}: {schema[i]}")
-                    rc = False
-
-            else:
-                for i in range(0, len(src)):
-                    self.path[self.level -1] = str(i)
-                    self.print_fail(src[i], "element exists UNEXPECTEDLY")
-                    rc = False
-                
-                self.path.pop()
-                
-            self.level = self.level - 1
             self.print(" ", "]")
             return rc
         else:
