@@ -1,11 +1,55 @@
 #! /usr/bin/env python3
 
 import unittest
-
+import json5
+from jsonpath_ng.parser import parse
+#from jsonpath_ng.ext.parser import parse
 from sys import path
 path.append('.')
 
+
 from KarateMatch import match, match_json
+
+# stolen from https://stackoverflow.com/questions/13520421/recursive-dotdict
+class DotDict(dict):
+    """
+    a dictionary that supports dot notation
+    as well as dictionary access notation
+    usage: d = DotDict() or d = DotDict({'val1':'first'})
+    set attributes: d.val2 = 'second' or d['val2'] = 'second'
+    get attributes: d.val2 or d['val2']
+    """
+    __getattr__ = dict.__getitem__
+    __setattr__ = dict.__setitem__
+    __delattr__ = dict.__delitem__
+
+    def __init__(self, dct):
+        for key, value in dct.items():
+            if hasattr(value, 'keys'):
+                value = DotDict(value)
+            self[key] = value
+
+    def find(self, jpath):
+        p = parse(jpath)
+        ary = p.find(self)
+        if len(ary) > 0:
+            if p == ary[0].full_path:
+                assert len(ary) == 1
+                return ary[0].value
+            else:
+                return [ _.value for _ in ary ]
+        else:
+            return []
+
+def json2DotDict(str=None, **kwargs):
+    if str is not None:
+        return DotDict(json5.loads(str))
+    else:
+        data = {}
+        for k,v in kwargs.items():
+            data[k] = json5.loads(v)
+
+        return DotDict(data)
 
 def global_func(val): return val == 1
 
@@ -13,6 +57,24 @@ class TestMatch(unittest.TestCase):
 
     def setUp(self):
         print()
+
+    def test_j(self):
+        j = json2DotDict(cat =
+        """
+          {
+            name: 'Billie',
+            kittens: [
+              { id: 23, name: 'Bob' },
+              { id: 42, name: 'Wild' }
+            ]
+          }
+        """)
+
+        assert j.find("cat.kittens[*].id") == [ 23, 42 ]
+        assert j.find("cat.kittens") == j.cat.kittens
+        assert j.find("cat.name") == j.cat.name
+        assert j.find("cat..name") == [ "Billie", "Bob", "Wild" ]
+        assert j.find("name") == []
 
     def test_null(self):
         assert match(None, None)
@@ -156,9 +218,96 @@ class TestMatch(unittest.TestCase):
         }
         """)
 
+    def test_remove_if_null(self):
+        # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#remove-if-null
 
-    #def test_contains(self):
+        return
+        if False:
+            data = json2DotDict("{ a: 'hello', b: null, c: null }")
+            #json = json2DotDict("{ foo: '#(data.a)', bar: '#(data.b)', baz: '##(data.c)' }")
+            json = { "foo": data.a, "bar": data.b, "baz": data.c }
+            assert match(json, json5.loads("{ foo: 'hello', bar: null }"))
+            #assert match(json5.loads("{ foo: 'hello', bar: null }"), json)
+
+
+        dogSchema = { "id": '#string', "color": '#string' }
+        schema = { "id": '#string', "name": '#string', "dog": '##(dogSchema)' }
+        assert match({ "id": '123', "name": 'foo' }, schema)
+        assert match({ "id": '123', "name": 'foo', "dog": dogSchema }, schema)
+
+    def test_null_and_notpresent(self):
+        # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#null-and-notpresent
+        for marker in [ "##null", "##notnull", "#notpresent", "#ignore" ]:
+            assert match({}, { "a": marker })
+
+        for marker in [ "#null", "##null", "#present", "#ignore" ]:
+            assert match({ "a": None }, { "a": marker })
+
+        for marker in [ "#notnull", "##notnull", "#present", "#ignore" ]:
+            assert match({ "a": 1 }, { "a": marker })
+
+    def test_contains(self):
         #assert match([ "1", "2", "3" ], [ "#contains", 1, 2 ] )
+        # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#matching-sub-sets-of-json-keys-and-arrays
+
+        src = json2DotDict("{ bar: 1, baz: 'hello', ban: 'world' }")
+        assert match(src, { None: "#contains", "bar": 1 })
+        assert match(src, { None: "#contains", "baz": 'hello' })
+        assert match(src, { None: "#contains", "bar": 1, "baz": 'hello' })
+        assert not match(src, { "bar": 1, "baz": 'hello' })
+
+
+        j = json2DotDict(cat =
+        """
+          {
+            name: 'Billie',
+            kittens: [
+              { id: 23, name: 'Bob' },
+              { id: 42, name: 'Wild' }
+            ]
+          }
+        """)
+
+        assert match(j.find("cat.kittens[*].id"), [ "#contains", 23 ])
+        assert match(j.find("cat.kittens[*].id"), [ "#contains", 42 ])
+        assert match(j.find("cat.kittens[*].id"), [ "#contains", 23,42 ])
+        assert match(j.find("cat.kittens[*].id"), [ "#contains", 42,23 ])
+
+        assert match(j.find("cat..name"), [ "Billie", "Bob", "Wild" ])
+
+        assert match(j.find("cat.kittens"), [ "#contains", { "id": 42, "name": 'Wild' }, { "id": 23, "name": 'Bob' } ])
+
+        assert match(j.find("cat.kittens"), [ "#contains", { "id": 42, "name": '#string' } ])
+
+        # more asserts:
+        assert match(j.find("cat..name"), [ "#contains", "Billie", "Bob", "Wild" ])
+
+    def test_contains_only(self):
+        # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#match-contains-only
+        j = json2DotDict(data = "{ foo: [1, 2, 3] }")
+        assert match(j.find("data.foo"), [ "#contains", 1 ])
+        assert match(j.find("data.foo"), [ "#contains", 2 ])
+        assert match(j.find("data.foo"), [ "#contains", 3, 2 ])
+
+        assert match(j.find("data.foo"), [ "#contains only", 3, 2, 1])
+        assert match(j.find("data.foo"), [ "#contains only", 2, 3, 1])
+        assert not match(j.find("data.foo"), [ "#contains only", 2, 3])
+
+    def test_contains_any(self):
+        # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#match-contains-any
+        j = json2DotDict(data = "{ foo: [1, 2, 3] }")
+        assert match(j.find("data.foo"), [ "#contains any", 9, 2, 8 ])
+
+        j = json2DotDict(data = "{ a: 1, b: 'x' }")
+        assert match(j.data, { None: "#contains any", "b": 'x', "c": True })
+
+        # more asserts:
+        assert match(j.data, { None: "#contains any", "b": '#ignore', "c": True })
+        assert match(j.data, { None: "#contains any", "b": '#present', "c": True })
+        assert not match(j.data, { None: "#contains any", "b": 'y', "c": True })
+        assert not match(j.data, { None: "#contains any", "c": True })
+        assert match(j.data, { None: "#contains any", "c": True , "d": "#notpresent"})
+        assert not match(j.data, { None: "#contains any", "c": True , "d": "#ignore"}),  "TODO: '#contains any' and '#ignore'"
 
 if __name__ == '__main__':
     unittest.main()

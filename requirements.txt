@@ -1,1 +1,4 @@
 pyjson5
+
+# apt install python3-jsonpath-ng
+jsonpath-ng
