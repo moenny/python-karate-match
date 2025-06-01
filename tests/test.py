@@ -309,5 +309,27 @@ class TestMatch(unittest.TestCase):
         assert match(j.data, { None: "#contains any", "c": True , "d": "#notpresent"})
         assert not match(j.data, { None: "#contains any", "c": True , "d": "#ignore"}),  "TODO: '#contains any' and '#ignore'"
 
+    def test_contains_deep(self):
+        # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#match-contains-deep
+        original = { "a": 1, "b": 2, "c": 3, "d": { "a": 1, "b": 2 } }
+        expected = { "a": 1, "c": 3, "d": { "b": 2 } }
+        assert match(original, { None: "#contains deep", **expected })
+        assert not match(original, expected)
+
+        original = { "a": 1, "arr": [ { "b": 2, "c": 3 }, { "b": 3, "c": 4 } ] }
+        expected = { "a": 1, "arr": [ { "b": 2 }, { "c": 4 } ] }
+        assert match(original, { None: "#contains deep", **expected })
+        assert not match(original, expected)
+
+
+    def test_contains_only_deep(self):
+        # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#match-contains-only-deep
+        original = { "foo": [ 'a', 'b' ] }
+        expected =  { "foo": [ 'b', 'a' ] }
+        assert match(original, { None: "#contains only deep", **expected })
+        assert match(original, { None: "#contains deep", **expected })
+        assert not match(original, { None: "#contains", **expected })
+        assert not match(original, expected)
+
 if __name__ == '__main__':
     unittest.main()

@@ -1,4 +1,5 @@
 from datetime import datetime
+import copy
 import inspect
 import json5
 import re
@@ -167,13 +168,11 @@ class KarateMatch:
         else:
             return self.assert_eq(src, schema, __class__.schema_info(schema))
 
-    def match(self, src, schema, **kwargs):
+    def match(self, src, schema, deep_mode = None, **kwargs):
         if not self.level and self.do_print: print()
 
         #self.print("=", "'%s' [%s] vs. '%s' [%s]" % (str(src), type(src).__name__, str(schema), type(schema).__name__))
         self.src = src
-
-        mode = "#equals"
 
         if isinstance(schema, str) and schema[0] == "#":
 
@@ -276,20 +275,33 @@ class KarateMatch:
 #        if type(schema) == type(None):
 #            return self.assert_eq(type(src), schema, f"'{src}' is not null")
 
-        def check_struct(src, schema, rc, mode, src_keys, schema_keys):
+        def check_struct(src, schema, rc, mode, src_keys, schema_keys, deep_mode):
             schema_extra_value_schema = \
                 { "#contains":      "#ignore"
                 , "#contains only": "#notpresent"
                 , "#contains any":  "#ignore"
                 }
 
+            deep_modes = \
+                { "#contains deep": "#contains"
+                , "#contains only deep": "#contains only"
+                }
+
+            schema = copy.deepcopy(schema)
+
             if rc:
                 first = 0 if isinstance(schema, list) else None
-                if first in schema_keys and schema[first] in schema_extra_value_schema:
-                    mode = schema[first]
-                    del schema[first]
+                if first in schema_keys and isinstance(schema[first], str):
+                    if schema[first] in deep_modes or schema[first] in schema_extra_value_schema:
+                        mode = schema[first]
+                        del schema[first]
+                        schema_keys = list(schema_keys)
+                        schema_keys.remove(first)
 
                 self.assert_true(True, __class__.schema2name(schema) + f" ({mode})")
+                if mode in deep_modes:
+                    deep_mode = mode
+                    mode = deep_modes[deep_mode]
             else:
                 self.assert_true(False, __class__.schema_info(schema))
 
@@ -300,7 +312,7 @@ class KarateMatch:
                 if isinstance(src, list) and mode in schema_extra_value_schema:
                     for i in src_keys:
                         x = i
-                        while x < len(schema) and not KarateMatch(do_print=False).match(src[i], schema[x]):
+                        while x < len(schema) and not KarateMatch(do_print=False).match(src[i], schema[x], deep_mode=deep_mode, **kwargs):
                             x = x + 1;
 
                         if x >= len(schema):
@@ -328,7 +340,7 @@ class KarateMatch:
                     elif schema[key] == "#present":
                         self.print_pass(src[key], schema[key])
                         any = True
-                    elif self.match(src[key], schema[key], **kwargs):
+                    elif self.match(src[key], schema[key], deep_mode=deep_mode, **kwargs):
                         any = True
                     else:
                         rc = False
@@ -361,6 +373,7 @@ class KarateMatch:
             self.level = self.level - 1
             return rc
 
+        mode = deep_mode or "#equals"
         if schema in [ bool, int, float, str ]:
             return self.assert_eq(type(src), schema, f"a {schema.__name__}")
         elif isinstance(src, dict):
@@ -370,7 +383,7 @@ class KarateMatch:
                 mode = "#contains"
 
             rc = isinstance(schema, dict)
-            rc = check_struct(src, schema, rc, mode, src.keys(), schema.keys() if rc else None)
+            rc = check_struct(src, schema, rc, mode, src.keys(), schema.keys() if rc else None, deep_mode)
 
             self.print(" ", "}")
             return rc
@@ -381,7 +394,7 @@ class KarateMatch:
                 mode = "#contains"
 
             rc = isinstance(schema, list)
-            rc = check_struct(src, schema, rc, mode, range(0, len(src)), range(0, len(schema)) if rc else None)
+            rc = check_struct(src, schema, rc, mode, range(0, len(src)), range(0, len(schema)) if rc else None, deep_mode)
 
             self.print(" ", "]")
             return rc
