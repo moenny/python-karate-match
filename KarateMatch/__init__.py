@@ -200,8 +200,7 @@ class KarateMatch:
             elif schema == "#string":
                 schema = str
             elif schema == "#uuid":
-                #schema = re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
-                schema = __class__.is_uuid #re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$')
+                schema = __class__.is_uuid
             #
             elif schema == "#date":
                 schema = __class__.is_date

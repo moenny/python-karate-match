@@ -1,14 +1,17 @@
 #! /usr/bin/env python3
 
 import unittest
+
+import copy
+import inspect
 import json5
 from jsonpath_ng.parser import parse
 #from jsonpath_ng.ext.parser import parse
 from sys import path
 path.append('.')
 
-
-from KarateMatch import match, match_json
+from KarateMatch import KarateMatch, match, match_json
+#from KarateMatch import KarateMatch, match_json
 
 # stolen from https://stackoverflow.com/questions/13520421/recursive-dotdict
 class DotDict(dict):
@@ -29,37 +32,47 @@ class DotDict(dict):
                 value = DotDict(value)
             self[key] = value
 
+class J(DotDict):
     def find(self, jpath):
-        p = parse(jpath)
-        ary = p.find(self)
-        if len(ary) > 0:
-            if p == ary[0].full_path:
-                assert len(ary) == 1
-                return ary[0].value
+        path = parse(jpath)
+        elements = path.find(self)
+        if len(elements) > 0:
+            if path == elements[0].full_path:
+                assert len(elements) == 1
+                return elements[0].value
             else:
-                return [ _.value for _ in ary ]
+                return [ _.value for _ in elements ]
         else:
             return []
 
-def json2DotDict(str=None, **kwargs):
-    if str is not None:
-        return DotDict(json5.loads(str))
-    else:
-        data = {}
-        for k,v in kwargs.items():
-            data[k] = json5.loads(v)
-
-        return DotDict(data)
+    @staticmethod
+    def loads(str=None, **kwargs):
+        if str is not None:
+            return __class__(json5.loads(str))
+        else:
+            data = {}
+            for k,v in kwargs.items():
+                data[k] = json5.loads(v)
+            return __class__(data)
 
 def global_func(val): return val == 1
+
+orig_match = match
+def match(src, schema = None, **kwargs):
+    for k, v in inspect.currentframe().f_back.f_locals.items():
+        locals()[k] = v
+    orig_schema = copy.deepcopy(schema)
+    rc = orig_match(src, schema, **kwargs)
+    assert schema == orig_schema
+    return rc
 
 class TestMatch(unittest.TestCase):
 
     def setUp(self):
         print()
 
-    def test_j(self):
-        j = json2DotDict(cat =
+    def test_J(self):
+        j = J.loads(cat =
         """
           {
             name: 'Billie',
@@ -69,12 +82,11 @@ class TestMatch(unittest.TestCase):
             ]
           }
         """)
-
         assert j.find("cat.kittens[*].id") == [ 23, 42 ]
         assert j.find("cat.kittens") == j.cat.kittens
         assert j.find("cat.name") == j.cat.name
         assert j.find("cat..name") == [ "Billie", "Bob", "Wild" ]
-        assert j.find("name") == []
+        assert j.find("none") == []
 
     def test_null(self):
         assert match(None, None)
@@ -223,8 +235,8 @@ class TestMatch(unittest.TestCase):
 
         return
         if False:
-            data = json2DotDict("{ a: 'hello', b: null, c: null }")
-            #json = json2DotDict("{ foo: '#(data.a)', bar: '#(data.b)', baz: '##(data.c)' }")
+            data = J.loads("{ a: 'hello', b: null, c: null }")
+            #json = J.loads("{ foo: '#(data.a)', bar: '#(data.b)', baz: '##(data.c)' }")
             json = { "foo": data.a, "bar": data.b, "baz": data.c }
             assert match(json, json5.loads("{ foo: 'hello', bar: null }"))
             #assert match(json5.loads("{ foo: 'hello', bar: null }"), json)
@@ -250,14 +262,15 @@ class TestMatch(unittest.TestCase):
         #assert match([ "1", "2", "3" ], [ "#contains", 1, 2 ] )
         # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#matching-sub-sets-of-json-keys-and-arrays
 
-        src = json2DotDict("{ bar: 1, baz: 'hello', ban: 'world' }")
+        src = J.loads("{ bar: 1, baz: 'hello', ban: 'world' }")
+        print (src)
         assert match(src, { None: "#contains", "bar": 1 })
         assert match(src, { None: "#contains", "baz": 'hello' })
         assert match(src, { None: "#contains", "bar": 1, "baz": 'hello' })
         assert not match(src, { "bar": 1, "baz": 'hello' })
 
 
-        j = json2DotDict(cat =
+        j = J.loads(cat =
         """
           {
             name: 'Billie',
@@ -284,7 +297,7 @@ class TestMatch(unittest.TestCase):
 
     def test_contains_only(self):
         # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#match-contains-only
-        j = json2DotDict(data = "{ foo: [1, 2, 3] }")
+        j = J.loads(data = "{ foo: [1, 2, 3] }")
         assert match(j.find("data.foo"), [ "#contains", 1 ])
         assert match(j.find("data.foo"), [ "#contains", 2 ])
         assert match(j.find("data.foo"), [ "#contains", 3, 2 ])
@@ -295,10 +308,10 @@ class TestMatch(unittest.TestCase):
 
     def test_contains_any(self):
         # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#match-contains-any
-        j = json2DotDict(data = "{ foo: [1, 2, 3] }")
+        j = J.loads(data = "{ foo: [1, 2, 3] }")
         assert match(j.find("data.foo"), [ "#contains any", 9, 2, 8 ])
 
-        j = json2DotDict(data = "{ a: 1, b: 'x' }")
+        j = J.loads(data = "{ a: 1, b: 'x' }")
         assert match(j.data, { None: "#contains any", "b": 'x', "c": True })
 
         # more asserts:
