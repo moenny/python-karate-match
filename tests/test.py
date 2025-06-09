@@ -11,7 +11,6 @@ from sys import path
 path.append('.')
 
 from KarateMatch import KarateMatch, match, match_json
-#from KarateMatch import KarateMatch, match_json
 
 # stolen from https://stackoverflow.com/questions/13520421/recursive-dotdict
 class DotDict(dict):
@@ -59,12 +58,24 @@ def global_func(val): return val == 1
 
 orig_match = match
 def match(src, schema = None, **kwargs):
+    print(f"# src={src}")
+    print(f"#  schema={schema}")
     for k, v in inspect.currentframe().f_back.f_locals.items():
         locals()[k] = v
     orig_schema = copy.deepcopy(schema)
     rc = orig_match(src, schema, **kwargs)
+    print(f"# rc: {rc}")
     assert schema == orig_schema
+
     return rc
+
+    print("# NOT")
+    rc2 = orig_match(src, schema, not_flag=True, **kwargs)
+    print(f"# rc2: {rc2}")
+    assert rc != rc2
+
+    return rc
+
 
 class TestMatch(unittest.TestCase):
 
@@ -233,7 +244,7 @@ class TestMatch(unittest.TestCase):
     def test_remove_if_null(self):
         # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#remove-if-null
 
-        return
+#        return
         if False:
             data = J.loads("{ a: 'hello', b: null, c: null }")
             #json = J.loads("{ foo: '#(data.a)', bar: '#(data.b)', baz: '##(data.c)' }")
@@ -261,9 +272,8 @@ class TestMatch(unittest.TestCase):
     def test_contains(self):
         #assert match([ "1", "2", "3" ], [ "#contains", 1, 2 ] )
         # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#matching-sub-sets-of-json-keys-and-arrays
-
         src = J.loads("{ bar: 1, baz: 'hello', ban: 'world' }")
-        print (src)
+
         assert match(src, { None: "#contains", "bar": 1 })
         assert match(src, { None: "#contains", "baz": 'hello' })
         assert match(src, { None: "#contains", "bar": 1, "baz": 'hello' })
@@ -295,6 +305,24 @@ class TestMatch(unittest.TestCase):
         # more asserts:
         assert match(j.find("cat..name"), [ "#contains", "Billie", "Bob", "Wild" ])
 
+    def test_not_contains(self):
+        # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#not-contains
+        src = J.loads("{ bar: 1, baz: 'hello', ban: 'world' }")
+
+        assert match(src, { None: "#!contains", "bar": 2 })
+        assert match(src, { None: "#!contains", "huh": "#notnull" })
+
+        src = J.loads("{ a: 1 }")
+        assert match(src, dict(J.loads("{ a: '#number', b: '#notpresent' }")))
+        assert match(src, dict(J.loads("{ a: '#number', b: '##null' }")))
+
+        # more asserts:
+        assert not match(src, { None: "#!contains", "a": 1 })
+        assert match(src, { None: "#!contains", "a": "#string" })
+
+        assert not match(src, { "a": "#object" })
+        assert match(src, { None: "#!contains", "a": "#object" })
+
     def test_contains_only(self):
         # https://github.com/karatelabs/karate/tree/v1.5.1?tab=readme-ov-file#match-contains-only
         j = J.loads(data = "{ foo: [1, 2, 3] }")
@@ -315,7 +343,7 @@ class TestMatch(unittest.TestCase):
         assert match(j.data, { None: "#contains any", "b": 'x', "c": True })
 
         # more asserts:
-        assert match(j.data, { None: "#contains any", "b": '#ignore', "c": True })
+        assert not match(j.data, { None: "#contains any", "b": '#ignore', "c": True })
         assert match(j.data, { None: "#contains any", "b": '#present', "c": True })
         assert not match(j.data, { None: "#contains any", "b": 'y', "c": True })
         assert not match(j.data, { None: "#contains any", "c": True })

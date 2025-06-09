@@ -42,6 +42,8 @@ class KarateMatch:
         self.indent_str = "  "
         self.path = []
         self.do_print = do_print
+        self.any_true = False
+        self.any_false = False
 
         self.comment = "# %s"
         self.comment_pass = self.comment
@@ -68,45 +70,50 @@ class KarateMatch:
 
         print(flag + " " + self.indent_str * self.level + message)
 
-    def print_pass(self, message, comment):
-        self.print("+", message, comment, self.comment_pass)
-        return True
+    def print_pass(self, message, comment, not_flag=False):
+        if not not_flag:
+            self.print("+", message, comment, self.comment_pass)
+            self.any_true = self.any_true = True
+            return True
+        else:
+            self.print("-", message, comment, self.comment_fail)
+            self.any_false = self.any_false = True
+            return False
 
-    def print_fail(self, message, comment):
-        self.print("-", message, comment, self.comment_fail)
-        return False
+    def print_fail(self, message, comment, not_flag=False):
+        return self.print_pass(message, comment, not_flag=not not_flag)
 
-    def print_skip(self, message, comment):
+    def print_skip(self, message, comment, not_flag=False):
         self.print("*", message, comment, self.comment_skip)
-        return
+        return not not_flag
 
-    def assert_true(self, dst, is_message):
+    def assert_true(self, dst, is_message, not_flag=False):
         if self.src is not None:
             pre = str(self.src)
         else:
             pre = "None"
 
         if dst:
-            return self.print_pass(pre, "is " + is_message)
+            return self.print_pass(pre, "is " + is_message, not_flag)
         else:
-            return self.print_fail(pre, "is NOT " + is_message)
+            return self.print_fail(pre, "is NOT " + is_message, not_flag)
 
-    def assert_false(self, dst, is_message):
+    def assert_false(self, dst, is_message, not_flag=False):
         if self.src is not None:
             pre = str(self.src)
         else:
             pre = "None"
 
         if dst:
-            return self.print_fail(pre, "is UNEXPECTEDLY " + is_message)
+            return self.print_fail(pre, "is UNEXPECTEDLY " + is_message, not_flag)
         else:
-            return self.print_pass(pre, "is " + is_message)
+            return self.print_pass(pre, "is " + is_message, not_flag)
 
-    def assert_eq(self, src, dst, is_message):
-        return self.assert_true(src == dst, is_message)
+    def assert_eq(self, src, dst, is_message, not_flag=False):
+        return self.assert_true(src == dst, is_message, not_flag)
 
-    def assert_ne(self, src, dst, is_message):
-        return self.assert_false(src == dst, is_message)
+    def assert_ne(self, src, dst, is_message, not_flag=False):
+        return self.assert_eq(src, dst, is_message, not_flag=not not_flag)
 
     @staticmethod
     def schema2name(schema):
@@ -141,6 +148,10 @@ class KarateMatch:
         return re.compile(r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$').match(val)
 
     @staticmethod
+    def is_number(val):
+        return type(val) in [ int, float ]
+
+    @staticmethod
     def is_date(val):
         try:
             datetime.strptime(val, "%Y-%m-%d")
@@ -148,7 +159,7 @@ class KarateMatch:
         except:
             return False
 
-
+    @staticmethod
     def is_datetime(val):
         try:
             datetime.strptime(val, "%Y-%m-%dT%H:%M:%SZ")
@@ -160,15 +171,19 @@ class KarateMatch:
             except:
                 return False
 
-    def _match(self, src, schema):
-        if hasattr(schema, 'match'): # re.
-            return self.assert_true(schema.match(src), __class__.schema_info(schema))
-        elif callable(schema):
-            return self.assert_true(schema.__call__(src), __class__.schema_info(schema))
-        else:
-            return self.assert_eq(src, schema, __class__.schema_info(schema))
 
-    def match(self, src, schema, deep_mode = None, **kwargs):
+    def _match(self, src, schema, not_flag:bool):
+        if hasattr(schema, 'match'): # re.
+            return self.assert_true(schema.match(src), __class__.schema_info(schema), not_flag=not_flag)
+#        elif callable(schema):
+        elif type(schema).__name__ in [ "function", "method" ]: # callable(schema):
+            #print(f"XXX not_flag={not_flag}")
+            #print(type(schema).__name__)
+            return self.assert_true(schema.__call__(src), __class__.schema_info(schema), not_flag=not_flag)
+        else:
+            return self.assert_eq(src, schema, __class__.schema_info(schema), not_flag=not_flag)
+
+    def match(self, src, schema, deep_mode = None, not_flag = False, **kwargs):
         if not self.level and self.do_print: print()
 
         #self.print("=", "'%s' [%s] vs. '%s' [%s]" % (str(src), type(src).__name__, str(schema), type(schema).__name__))
@@ -179,16 +194,14 @@ class KarateMatch:
             orig_schema = schema
             if schema[1] == "#":
                 if src == None and schema not in [ "##null" ]:
-                    self.print_skip(src, orig_schema)
-                    return True
+                    return self.print_skip(src, orig_schema, not_flag=not_flag)
                 else:
                     schema = schema[1:]
 
             if schema == "#ignore":
-                self.print_skip(src, orig_schema)
-                return True
+                return self.print_skip(src, orig_schema, not_flag=not_flag)
             elif schema == "#notnull":
-                return self.assert_ne(src, None, orig_schema)
+                return self.assert_ne(src, None, orig_schema, not_flag=not_flag)
             elif schema == "#null":
                 schema = None
             elif schema == "#object":
@@ -196,7 +209,7 @@ class KarateMatch:
             elif schema == "#boolean":
                 schema = bool
             elif schema == "#number":
-                schema = float
+                schema = __class__.is_number
             elif schema == "#string":
                 schema = str
             elif schema == "#uuid":
@@ -208,6 +221,8 @@ class KarateMatch:
                 schema = __class__.is_datetime
 
             #
+            elif schema == "#float":
+                schema = float
             elif schema == "#integer":
                 schema = int
             #
@@ -239,13 +254,16 @@ class KarateMatch:
                     if r.match(r'^#\((([a-zA-Z0-9_]+)(:?\..*)?)\)$'):
                         if r.group[2] in caller_f.f_locals or r.group[2] in caller_f.f_globals:
                             schema = Eval(r.group[1], caller_f.f_globals, caller_f.f_locals).run(src)
-                            return self.match(src, schema, **kwargs)
+                            return self.match(src, schema, **kwargs, deep_mode=deep_mode, not_flag=not_flag)
                         else:
                             raise NameError(r.group[2] + " in " + schema)
                     elif r.match(r'^#\[([0-9]+)\]$'):
                         schema = []
                         if len(words) == 1:
+                            #if not not_flag:
                             s = "#present"
+                            #else:
+                            #    s = "#notpresent"
                         elif len(words) == 2:
                             s = words[1]
                         else:
@@ -272,11 +290,12 @@ class KarateMatch:
 #            print("'%s' [%s] vs. '%s' [%s]" % (str(src), type(src).__name__, str(schema), type(schema).__name__))
                 
 #        if type(schema) == type(None):
-#            return self.assert_eq(type(src), schema, f"'{src}' is not null")
+#            return self.assert_eq(type(src), schema, f"'{src}' is not null", not_flag=not_flag)
 
-        def check_struct(src, schema, rc, mode, src_keys, schema_keys, deep_mode):
+        def check_struct(src, schema, rc, mode, src_keys, schema_keys, not_flag, deep_mode):
             schema_extra_value_schema = \
                 { "#contains":      "#ignore"
+                , "#!contains":     "#ignore"
                 , "#contains only": "#notpresent"
                 , "#contains any":  "#ignore"
                 }
@@ -288,7 +307,9 @@ class KarateMatch:
 
             schema = copy.deepcopy(schema)
 
+            # same type
             if rc:
+                # have #contains...
                 first = 0 if isinstance(schema, list) else None
                 if first in schema_keys and isinstance(schema[first], str):
                     if schema[first] in deep_modes or schema[first] in schema_extra_value_schema:
@@ -297,17 +318,27 @@ class KarateMatch:
                         schema_keys = list(schema_keys)
                         schema_keys.remove(first)
 
-                self.assert_true(True, __class__.schema2name(schema) + f" ({mode})")
+                if mode == "#!contains":
+                    mode = "#contains"
+                    not_flag = not not_flag
+
+                self.assert_true(True, __class__.schema2name(schema) + f" ({mode})", not_flag=not_flag)
                 if mode in deep_modes:
                     deep_mode = mode
                     mode = deep_modes[deep_mode]
             else:
-                self.assert_true(False, __class__.schema_info(schema))
+                self.assert_true(False, __class__.schema_info(schema), not_flag=not_flag)
 
             self.level = self.level + 1
             self.path.append(None)
 
             if rc:
+                if not not_flag:
+                    self.any_true = False
+                else:
+                    self.any_false = False
+
+                # have #contains... -> resort schema
                 if isinstance(src, list) and mode in schema_extra_value_schema:
                     for i in src_keys:
                         x = i
@@ -327,22 +358,17 @@ class KarateMatch:
 
                     schema_keys = range(0, len(schema))
 
-                any = False
                 for key in src_keys:
                     self.path[self.level -1] = key
                     if key not in schema_keys or schema[key] == "#notpresent":
                         if mode in [ "#contains" , "#contains any" ]:
                             self.print_skip(src[key], "some extra key")
                         else:
-                            self.print_fail(src[key], "key exists UNEXPECTEDLY")
-                            rc = False
+                            self.print_fail(src[key], "key exists UNEXPECTEDLY", not_flag=not_flag)
                     elif schema[key] == "#present":
-                        self.print_pass(src[key], schema[key])
-                        any = True
-                    elif self.match(src[key], schema[key], deep_mode=deep_mode, **kwargs):
-                        any = True
+                        self.print_pass(src[key], schema[key], not_flag=not_flag)
                     else:
-                        rc = False
+                        self.match(src[key], schema[key], deep_mode=deep_mode, not_flag=not_flag, **kwargs)
 
                 self.path.pop()
 
@@ -350,31 +376,49 @@ class KarateMatch:
                     if isinstance(schema[key], str) and schema[key][0:2] == "##":
                         self.print_skip("", f"{key}: {schema[key]} (not exists)")
                     elif schema[key] == "#notpresent":
-                        self.print_pass("", f"{key}: {schema[key]}")
-                        any = True
+                        self.print_pass("", f"{key}: {schema[key]}", not_flag=not_flag)
                     elif schema[key] == "#ignore":
                         self.print_skip("", f"{key}: {schema[key]}")
                     elif mode == "#contains any":
                         self.print_skip("", f"{key}: {schema[key]}")
                     else:
-                        self.print_fail("", f"{key}: {schema[key]} (missing)")
-                        rc = False
+                        self.print_fail("", f"{key}: {schema[key]} (missing2)", not_flag=not_flag)
 
-                if rc and mode == "#contains any" and not any:
-                    rc = False
+                #print(f"not_flag:{not_flag} rc:{rc} any_true:{self.any_true} any_false:{self.any_false}")
+                if mode == "#contains any":
+                    if not not_flag:
+                        if not self.any_true:
+                            rc = False
+                    else:
+                        if not self.any_false:
+                            rc = False
+
+                #print(f"not_flag:{not_flag} rc:{rc} any_true:{self.any_true} any_false:{self.any_false}")
+                if not not_flag:
+                    if self.any_false:
+                        rc = False
+                else:
+                    if self.any_true:
+                        rc = False
+                #print(f"not_flag:{not_flag} rc:{rc} any_true:{self.any_true} any_false:{self.any_false}")
+
             else:
+                #self.any_false = False
                 for key in src_keys:
                     self.path[self.level -1] = key
-                    self.print_fail(src[key], "key exists UNEXPECTEDLY")
-                    rc = False
+                    self.print_fail(src[key], "key exists UNEXPECTEDLY", not_flag=not_flag)
                 self.path.pop()
 
             self.level = self.level - 1
-            return rc
+            #print(f"not_flag:{not_flag} rc:{rc} any_true:{self.any_true} any_false:{self.any_false}")
+            if not not_flag:
+                return rc
+            else:
+                return not rc
 
         mode = deep_mode or "#equals"
         if schema in [ bool, int, float, str ]:
-            return self.assert_eq(type(src), schema, f"a {schema.__name__}")
+            return self.assert_eq(type(src), schema, f"a {schema.__name__}", not_flag=not_flag)
         elif isinstance(src, dict):
             self.src = "{"
             if schema == dict:
@@ -382,7 +426,7 @@ class KarateMatch:
                 mode = "#contains"
 
             rc = isinstance(schema, dict)
-            rc = check_struct(src, schema, rc, mode, src.keys(), schema.keys() if rc else None, deep_mode)
+            rc = check_struct(src, schema, rc, mode, src.keys(), schema.keys() if rc else None, not_flag, deep_mode)
 
             self.print(" ", "}")
             return rc
@@ -393,12 +437,12 @@ class KarateMatch:
                 mode = "#contains"
 
             rc = isinstance(schema, list)
-            rc = check_struct(src, schema, rc, mode, range(0, len(src)), range(0, len(schema)) if rc else None, deep_mode)
+            rc = check_struct(src, schema, rc, mode, range(0, len(src)), range(0, len(schema)) if rc else None, not_flag, deep_mode)
 
             self.print(" ", "]")
             return rc
         else:
-            return self._match(src, schema)
+            return self._match(src, schema, not_flag=not_flag)
 
 def match(src, schema = None, **kwargs):
     return KarateMatch().match(src, schema, **kwargs)
